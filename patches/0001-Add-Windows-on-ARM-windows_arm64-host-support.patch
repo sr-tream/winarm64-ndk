@@ -1,0 +1,476 @@
+From 4d8ef1f0fca78efb2f04645ca673af925dbdad0d Mon Sep 17 00:00:00 2001
+From: SR_team <me@sr.team>
+Date: Sun, 26 Apr 2026 01:56:43 +0500
+Subject: [PATCH 1/2] Add Windows-on-ARM (windows_arm64) host support
+
+Adds Host.WindowsArm64 throughout the NDK build infrastructure:
+
+- ndk/hosts.py: new Host.WindowsArm64 = 'windows_arm64', tag
+  'windows-arm64', platform_tag 'windows-arm64'. is_windows now true
+  for both Windows variants.
+- ndk/toolchains.py: HOST_TRIPLE_MAP, ClangToolchain.path_for_host,
+  Sysroot path/triple/lib_dirs all extended for the new host.
+  WindowsArm64 sysroot points at /opt/llvm-mingw.
+- ndk/cmake.py, ndk/autoconf.py: SYSTEM_NAME_MAP / HOST_TRIPLE_MAP
+  extended.
+- ndk/checkbuild.py: Host.Windows64 == checks switched to
+  host.is_windows where the intent is 'is this Windows'.
+- ndk/builds.py: cmd-launcher generator picks the right host_tag at
+  runtime via PROCESSOR_ARCHITECTURE.
+- build/cmake/{android,android-legacy}.toolchain.cmake: detect ARM64
+  host, pick windows-arm64 host tag.
+- build/ndk-build.cmd, ndk-{gdb,stack}.cmd: branch on
+  PROCESSOR_ARCHITECTURE.
+- build/tools/ndk_bin_common.sh: aarch64 in HOST_ARCH case + cygwin
+  branch picks windows-arm64.
+- build/tools/make_standalone_toolchain.py: detects arm64 host;
+  windows-x86_64 string compares replaced with startswith('windows').
+- ndkgdb.py: get_llvm_host_name picks windows-arm64 on aarch64.
+
+Change-Id: I7e06322cacbf9ca2d741040fef8af82d39bc4930
+---
+ build/cmake/android-legacy.toolchain.cmake |  6 +++-
+ build/cmake/android.toolchain.cmake        |  6 +++-
+ build/ndk-build.cmd                        |  6 +++-
+ build/tools/make_standalone_toolchain.py   | 11 ++++---
+ build/tools/ndk_bin_common.sh              |  8 +++--
+ ndk-gdb.cmd                                |  6 +++-
+ ndk-stack.cmd                              |  6 +++-
+ ndk/autoconf.py                            |  1 +
+ ndk/builds.py                              |  8 +++--
+ ndk/checkbuild.py                          | 10 +++---
+ ndk/cmake.py                               |  2 ++
+ ndk/hosts.py                               | 38 ++++++++++------------
+ ndk/toolchains.py                          | 11 +++++++
+ ndkgdb.py                                  |  9 +++--
+ 14 files changed, 86 insertions(+), 42 deletions(-)
+
+diff --git a/build/cmake/android-legacy.toolchain.cmake b/build/cmake/android-legacy.toolchain.cmake
+index 7150bb79..0001aa37 100644
+--- a/build/cmake/android-legacy.toolchain.cmake
++++ b/build/cmake/android-legacy.toolchain.cmake
+@@ -358,7 +358,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
+ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL Darwin)
+   set(ANDROID_HOST_TAG darwin-x86_64)
+ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL Windows)
+-  set(ANDROID_HOST_TAG windows-x86_64)
++  if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|aarch64)$")
++    set(ANDROID_HOST_TAG windows-arm64)
++  else()
++    set(ANDROID_HOST_TAG windows-x86_64)
++  endif()
+ endif()
+ 
+ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Windows)
+diff --git a/build/cmake/android.toolchain.cmake b/build/cmake/android.toolchain.cmake
+index 898873c5..82125fe6 100644
+--- a/build/cmake/android.toolchain.cmake
++++ b/build/cmake/android.toolchain.cmake
+@@ -268,7 +268,11 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
+ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL Darwin)
+   set(ANDROID_HOST_TAG darwin-x86_64)
+ elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL Windows)
+-  set(ANDROID_HOST_TAG windows-x86_64)
++  if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|aarch64)$")
++    set(ANDROID_HOST_TAG windows-arm64)
++  else()
++    set(ANDROID_HOST_TAG windows-x86_64)
++  endif()
+ endif()
+ 
+ # Toolchain.
+diff --git a/build/ndk-build.cmd b/build/ndk-build.cmd
+index d45c5f91..b29b14e8 100755
+--- a/build/ndk-build.cmd
++++ b/build/ndk-build.cmd
+@@ -17,5 +17,9 @@ rem See https://github.com/googlesamples/vulkan-basic-samples/issues/25
+ set PYTHONHOME=
+ set PYTHONPATH=
+ set NDK_ROOT=%~dp0..
+-set PREBUILT_PATH=%NDK_ROOT%\prebuilt\windows-x86_64
++if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
++    set PREBUILT_PATH=%NDK_ROOT%\prebuilt\windows-arm64
++) else (
++    set PREBUILT_PATH=%NDK_ROOT%\prebuilt\windows-x86_64
++)
+ "%PREBUILT_PATH%\bin\make.exe" -O -f "%NDK_ROOT%\build\core\build-local.mk" SHELL=cmd %*
+diff --git a/build/tools/make_standalone_toolchain.py b/build/tools/make_standalone_toolchain.py
+index f4a02cca..f43cb570 100755
+--- a/build/tools/make_standalone_toolchain.py
++++ b/build/tools/make_standalone_toolchain.py
+@@ -72,6 +72,9 @@ def get_host_tag_or_die():
+     elif sys.platform == "darwin":
+         return "darwin-x86_64"
+     elif sys.platform == "win32" or sys.platform == "cygwin":
++        import platform as _p
++        if _p.machine().lower() in ("arm64", "aarch64"):
++            return "windows-arm64"
+         return "windows-x86_64"
+     sys.exit("Unsupported platform: " + sys.platform)
+ 
+@@ -257,8 +260,8 @@ def create_toolchain(install_path, arch, api, toolchain_path, host_tag):
+     """Create a standalone toolchain."""
+     copytree(toolchain_path, install_path)
+     triple = get_triple(arch)
+-    make_clang_scripts(install_path, arch, api, host_tag == "windows-x86_64")
+-    replace_gcc_wrappers(install_path, triple, host_tag == "windows-x86_64")
++    make_clang_scripts(install_path, arch, api, host_tag.startswith("windows"))
++    replace_gcc_wrappers(install_path, triple, host_tag.startswith("windows"))
+ 
+     prebuilt_path = os.path.join(NDK_DIR, "prebuilt", host_tag)
+     copytree(prebuilt_path, install_path)
+@@ -266,7 +269,7 @@ def create_toolchain(install_path, arch, api, toolchain_path, host_tag):
+ 
+ def warn_unnecessary(arch, api, host_tag):
+     """Emits a warning that this script is no longer needed."""
+-    if host_tag == "windows-x86_64":
++    if host_tag.startswith("windows"):
+         ndk_var = "%NDK%"
+         prompt = "C:\\>"
+     else:
+@@ -416,7 +419,7 @@ def main():
+     create_toolchain(install_path, args.arch, api, toolchain_path, host_tag)
+ 
+     if args.install_dir is None:
+-        if host_tag == "windows-x86_64":
++        if host_tag.startswith("windows"):
+             package_format = "zip"
+         else:
+             package_format = "bztar"
+diff --git a/build/tools/ndk_bin_common.sh b/build/tools/ndk_bin_common.sh
+index 2d08a4c7..5bcf7f9b 100644
+--- a/build/tools/ndk_bin_common.sh
++++ b/build/tools/ndk_bin_common.sh
+@@ -27,7 +27,7 @@ esac
+ 
+ HOST_ARCH=$(uname -m)
+ case $HOST_ARCH in
+-  arm64) HOST_ARCH=arm64;;
++  aarch64|arm64) HOST_ARCH=arm64;;
+   i?86) HOST_ARCH=x86;;
+   x86_64|amd64) HOST_ARCH=x86_64;;
+   *) echo "ERROR: Unknown host CPU architecture: $HOST_ARCH"
+@@ -43,7 +43,11 @@ if [ $HOST_TAG = darwin-arm64 ]; then
+ fi
+ 
+ if [ $HOST_OS = cygwin ]; then
+-  ANDROID_NDK_PYTHON=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/windows-x86_64/python3/python.exe
++  if [ "$HOST_ARCH" = arm64 ]; then
++    ANDROID_NDK_PYTHON=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/windows-arm64/python3/python.exe
++  else
++    ANDROID_NDK_PYTHON=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/windows-x86_64/python3/python.exe
++  fi
+ else
+   ANDROID_NDK_PYTHON=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/python3/bin/python3
+ fi
+diff --git a/ndk-gdb.cmd b/ndk-gdb.cmd
+index eaa909b3..154eaca9 100755
+--- a/ndk-gdb.cmd
++++ b/ndk-gdb.cmd
+@@ -1,5 +1,9 @@
+ @echo off
+ setlocal
+-set ANDROID_NDK_PYTHON=%~dp0..\..\..\toolchains\llvm\prebuilt\windows-x86_64\python3\python.exe
++if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
++    set ANDROID_NDK_PYTHON=%~dp0..\..\..\toolchains\llvm\prebuilt\windows-arm64\python3\python.exe
++) else (
++    set ANDROID_NDK_PYTHON=%~dp0..\..\..\toolchains\llvm\prebuilt\windows-x86_64\python3\python.exe
++)
+ set SHELL=cmd
+ "%ANDROID_NDK_PYTHON%" -u "%~dp0ndk-gdb.py" %*
+diff --git a/ndk-stack.cmd b/ndk-stack.cmd
+index 3a2446e6..ca6ab9fd 100755
+--- a/ndk-stack.cmd
++++ b/ndk-stack.cmd
+@@ -1,6 +1,10 @@
+ @echo off
+ setlocal
+-set ANDROID_NDK_PYTHON=%~dp0..\..\..\toolchains\llvm\prebuilt\windows-x86_64\python3\python.exe
++if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
++    set ANDROID_NDK_PYTHON=%~dp0..\..\..\toolchains\llvm\prebuilt\windows-arm64\python3\python.exe
++) else (
++    set ANDROID_NDK_PYTHON=%~dp0..\..\..\toolchains\llvm\prebuilt\windows-x86_64\python3\python.exe
++)
+ set SHELL=cmd
+ "%ANDROID_NDK_PYTHON%" -u "%~dp0ndk-stack.py" %*
+ endlocal
+diff --git a/ndk/autoconf.py b/ndk/autoconf.py
+index 8f0ea9bd..cfe5485e 100644
+--- a/ndk/autoconf.py
++++ b/ndk/autoconf.py
+@@ -32,6 +32,7 @@ HOST_TRIPLE_MAP = {
+     Host.Darwin: "x86_64-apple-darwin",
+     Host.Linux: "x86_64-linux-gnu",
+     Host.Windows64: "x86_64-w64-mingw32",
++    Host.WindowsArm64: "aarch64-w64-mingw32",
+ }
+ 
+ 
+diff --git a/ndk/builds.py b/ndk/builds.py
+index af6cad23..a18b384f 100644
+--- a/ndk/builds.py
++++ b/ndk/builds.py
+@@ -583,7 +583,7 @@ class PythonApplication(Module):
+         self.create_launcher()
+ 
+     def create_launcher(self) -> None:
+-        if self.host is Host.Windows64:
++        if self.host.is_windows:
+             self.create_cmd_launcher()
+         else:
+             self.create_bash_launcher()
+@@ -594,7 +594,11 @@ class PythonApplication(Module):
+                 f"""\
+                 @echo off
+                 setlocal
+-                set ANDROID_NDK_PYTHON=%~dp0..\\..\\..\\toolchains\\llvm\\prebuilt\\windows-x86_64\\python3\\python.exe
++                if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
++                    set ANDROID_NDK_PYTHON=%~dp0..\\..\\..\\toolchains\\llvm\\prebuilt\\windows-arm64\\python3\\python.exe
++                ) else (
++                    set ANDROID_NDK_PYTHON=%~dp0..\\..\\..\\toolchains\\llvm\\prebuilt\\windows-x86_64\\python3\\python.exe
++                )
+                 set SHELL=cmd
+                 "%ANDROID_NDK_PYTHON%" -u "%~dp0{self.get_install_path().name}" %*
+                 """
+diff --git a/ndk/checkbuild.py b/ndk/checkbuild.py
+index 7b91a3d4..946764a9 100755
+--- a/ndk/checkbuild.py
++++ b/ndk/checkbuild.py
+@@ -284,14 +284,14 @@ def package_ndk(
+             package_path,
+             ndk_dir.parent,
+             Path(ndk_dir.name),
+-            preserve_symlinks=(host != Host.Windows64),
++            preserve_symlinks=(not host.is_windows),
+         )
+         workqueue.add_task(
+             make_zip,
+             package_path,
+             ndk_dir.parent,
+             [ndk_dir.name],
+-            preserve_symlinks=(host != Host.Windows64),
++            preserve_symlinks=(not host.is_windows),
+         )
+         ndk.ui.finish_workqueue_with_ui(workqueue, ndk.ui.get_build_progress_ui)
+     finally:
+@@ -473,7 +473,7 @@ class Clang(ndk.builds.Module):
+         linux_prebuilt_path = ClangToolchain.path_for_host(Host.Linux)
+ 
+         # Remove unused python scripts. They are not installed for Windows.
+-        if self.host != Host.Windows64:
++        if not self.host.is_windows:
+             python_bin_dir = install_path / "python3" / "bin"
+             python_files_to_remove = [
+                 "2to3*",
+@@ -680,7 +680,7 @@ class ShaderTools(ndk.builds.CMakeModule):
+             # Our libc++.so.1 re-exports libc++abi, and it will be installed in
+             # the same directory as the executables.
+             ldflags += ["-Wl,-rpath,\\$ORIGIN"]
+-        if self.host == Host.Windows64:
++        if self.host.is_windows:
+             # TODO: The shaderc CMake files already pass these options for
+             # gcc+mingw but not for clang+mingw. See
+             # https://github.com/android/ndk/issues/1464.
+@@ -2400,7 +2400,7 @@ def check_ndk_symlinks(ndk_dir: Path, host: Host) -> None:
+     for path in ndk.paths.walk(ndk_dir):
+         if not path.is_symlink():
+             continue
+-        if host == Host.Windows64:
++        if host.is_windows:
+             # Symlinks aren't supported well enough on Windows. (e.g. They
+             # require Developer Mode and/or special permissions. Cygwin
+             # tools might create symlinks that non-Cygwin programs don't
+diff --git a/ndk/cmake.py b/ndk/cmake.py
+index 29555a73..690fb9d1 100644
+--- a/ndk/cmake.py
++++ b/ndk/cmake.py
+@@ -32,11 +32,13 @@ SYSTEM_NAME_MAP = {
+     Host.Darwin: "Darwin",
+     Host.Linux: "Linux",
+     Host.Windows64: "Windows",
++    Host.WindowsArm64: "Windows",
+ }
+ 
+ HOST_TRIPLE_MAP = {
+     Host.Linux: "x86_64-linux-gnu",
+     Host.Windows64: "x86_64-w64-mingw32",
++    Host.WindowsArm64: "aarch64-w64-mingw32",
+ }
+ 
+ 
+diff --git a/ndk/hosts.py b/ndk/hosts.py
+index e601ebf7..bc7bb695 100644
+--- a/ndk/hosts.py
++++ b/ndk/hosts.py
+@@ -26,14 +26,13 @@ class Host(enum.Enum):
+ 
+     Darwin = "darwin"
+     Linux = "linux"
+-    # TODO: Just Windows now that we only have the one.
+     Windows64 = "windows64"
++    WindowsArm64 = "windows_arm64"
+ 
+-    # TODO: Remove.
+     @property
+     def is_windows(self) -> bool:
+         """Returns True if the given host is Windows."""
+-        return self == Host.Windows64
++        return self in (Host.Windows64, Host.WindowsArm64)
+ 
+     @property
+     def tag(self) -> str:
+@@ -47,33 +46,28 @@ class Host(enum.Enum):
+         has always used just x86, even for the 64-bit tools.
+         """
+         if self is Host.Windows64:
+-            # The value for this is still "windows64" since we historically
+-            # supported 32-bit Windows. Can clean this up if we ever fix the
+-            # value of the enum.
+             return "windows-x86"
++        if self is Host.WindowsArm64:
++            return "windows-arm64"
+         return f"{self.value}-x86"
+ 
+     @property
+     def exe_suffix(self) -> str:
+-        if self is Host.Windows64:
++        if self.is_windows:
+             return ".exe"
+         return ""
+ 
+     @classmethod
+     def current(cls) -> Host:
+         """Returns the Host matching the current machine."""
+-        # Mypy is rather picky about how these are written. `startswith` and `==` work
+-        # fine, but `in` behaves differently. The pattern here comes straight from the
+-        # mypy docs, so better work.
+-        # https://mypy.readthedocs.io/en/stable/common_issues.html#version-and-platform-checks
+-        #
+-        # But of course pylint thinks we *shouldn't* do that...
+-        # pylint: disable=no-else-return
+         if sys.platform == "linux":
+             return Host.Linux
+         elif sys.platform == "darwin":
+             return Host.Darwin
+         elif sys.platform == "win32":
++            import platform as _p
++            if _p.machine().lower() in ("arm64", "aarch64"):
++                return Host.WindowsArm64
+             return Host.Windows64
+         else:
+             raise RuntimeError(f"Unsupported host: {sys.platform}")
+@@ -86,21 +80,21 @@ class Host(enum.Enum):
+             return Host.Linux
+         if tag == "windows-x86_64":
+             return Host.Windows64
++        if tag == "windows-arm64":
++            return Host.WindowsArm64
+         raise ValueError(f"Unrecognized host tag: {tag}")
+ 
+ 
+ def get_host_tag() -> str:
+     """Returns the host tag used for testing on the current host."""
+-    # mypy prunes unreachable code fairly aggressively with sys.platform, so if this
+-    # doesn't use elif mypy will actually complain that the checks after the check for
+-    # the OS doing the linting are unreachable. That actually does mean that mypy isn't
+-    # checking most of this function because it quits looking after the first condition.
+-    # https://github.com/python/mypy/issues/5678
+     if sys.platform.startswith("linux"):  # pylint: disable=no-else-return
+         return "linux-x86_64"
+     elif sys.platform == "darwin":
+         return "darwin-x86_64"
+     elif sys.platform == "win32":
++        import platform as _p
++        if _p.machine().lower() in ("arm64", "aarch64"):
++            return "windows-arm64"
+         return "windows-x86_64"
+     raise ValueError("Unknown host: {}".format(sys.platform))
+ 
+@@ -114,9 +108,11 @@ def host_to_tag(host: Host) -> str:
+     'linux-x86_64'
+     >>> host_to_tag(Host.Windows64)
+     'windows-x86_64'
++    >>> host_to_tag(Host.WindowsArm64)
++    'windows-arm64'
+     """
+-    # TODO: Clean up since this can all be + -x86_64 once we rename the windows
+-    # value.
++    if host == Host.WindowsArm64:
++        return "windows-arm64"
+     if not host.is_windows:
+         return host.value + "-x86_64"
+     if host == Host.Windows64:
+diff --git a/ndk/toolchains.py b/ndk/toolchains.py
+index 97092fc3..da265744 100644
+--- a/ndk/toolchains.py
++++ b/ndk/toolchains.py
+@@ -28,6 +28,7 @@ HOST_TRIPLE_MAP = {
+     Host.Darwin: "x86_64-apple-darwin",
+     Host.Linux: "x86_64-linux-gnu",
+     Host.Windows64: "x86_64-w64-mingw32",
++    Host.WindowsArm64: "aarch64-w64-mingw32",
+ }
+ 
+ 
+@@ -207,6 +208,10 @@ class Sysroot:
+                 Host.Darwin: "lib/gcc/i686-apple-darwin11/4.2.1",
+                 Host.Linux: "lib/gcc/x86_64-linux/4.8.3",
+                 Host.Windows64: "lib/gcc/x86_64-w64-mingw32/4.8.3",
++                # llvm-mingw aarch64 sysroot — uses LLVM's compiler-rt instead
++                # of libgcc, but the dir is the same shape. The actual lib path
++                # is computed at runtime by clang.
++                Host.WindowsArm64: "aarch64-w64-mingw32/lib",
+             }[self.target]
+         ]
+         if self.target != Host.Darwin:
+@@ -226,6 +231,10 @@ class Sysroot:
+                 ndk.paths.ANDROID_DIR
+                 / "prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8"
+             )
++        if self.target == Host.WindowsArm64:
++            # No GCC mingw 4.8 build for aarch64-w64-mingw32 — fall back to the
++            # system-installed llvm-mingw sysroot.
++            return Path("/opt/llvm-mingw")
+         return (
+             ndk.paths.ANDROID_DIR
+             / "prebuilts/gcc/linux-x86/host/x86_64-w64-mingw32-4.8"
+@@ -245,6 +254,7 @@ class Sysroot:
+             Host.Darwin: "x86_64-apple-darwin11",
+             Host.Linux: "x86_64-linux",
+             Host.Windows64: "x86_64-w64-mingw32",
++            Host.WindowsArm64: "aarch64-w64-mingw32",
+         }[self.target]
+ 
+ 
+@@ -262,6 +272,7 @@ class ClangToolchain(Toolchain):
+             Host.Darwin: "darwin-x86",
+             Host.Linux: "linux-x86",
+             Host.Windows64: "windows-x86",
++            Host.WindowsArm64: "windows-arm64",
+         }[host]
+         return ndk.paths.ANDROID_DIR / "prebuilts/clang/host" / host_tag / CLANG_VERSION
+ 
+diff --git a/ndkgdb.py b/ndkgdb.py
+index 5e78f169..ede61160 100755
+--- a/ndkgdb.py
++++ b/ndkgdb.py
+@@ -468,10 +468,13 @@ def abi_to_llvm_arch(abi: str) -> str:
+ 
+ 
+ def get_llvm_host_name() -> str:
+-    platform = sys.platform
+-    if platform.startswith("win"):
++    platform_name = sys.platform
++    if platform_name.startswith("win"):
++        import platform as _p
++        if _p.machine().lower() in ("arm64", "aarch64"):
++            return "windows-arm64"
+         return "windows-x86_64"
+-    if platform.startswith("darwin"):
++    if platform_name.startswith("darwin"):
+         return "darwin-x86_64"
+     return "linux-x86_64"
+ 
+-- 
+2.54.0
+

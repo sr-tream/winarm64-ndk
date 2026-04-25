@@ -1,0 +1,14 @@
+# Build outputs and fetched-externally test samples are not source.
+tests/build/
+tests/built/
+tests/built-from-user/
+tests/expected/
+tests/samples/zlib/
+tests/samples/fmt/
+
+# Final NDK artifacts, transient downloads, etc.
+*.zip
+*.tar
+*.tar.br
+*.tar.xz
+*.tar.gz
