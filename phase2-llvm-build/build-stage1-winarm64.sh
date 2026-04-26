@@ -17,7 +17,6 @@ set -euo pipefail
 : "${AOSP_NDK_TOP:?need AOSP_NDK_TOP}"
 : "${LLVM_MINGW:?need LLVM_MINGW}"
 : "${CLANG17_RESOURCE_DIR:?need CLANG17_RESOURCE_DIR}"
-: "${STATIC_UNWIND_DIR:?need STATIC_UNWIND_DIR (dir holding libunwind.a only — see README)}"
 
 STAGE0_DIR=$ROOT/install/stage0
 STAGE1_BUILD=$ROOT/build/stage1-winarm64
@@ -27,7 +26,6 @@ export BOOTSTRAP_CLANG=$AOSP_NDK_TOP/prebuilts/clang/host/linux-x86/clang-r48774
 export LLVM_MINGW
 export WINCXX_PREFIX=$ROOT/install/win-libcxx-aarch64
 export CLANG17_RESOURCE_DIR
-export STATIC_UNWIND_DIR
 
 CMAKE=$AOSP_NDK_TOP/prebuilts/cmake/linux-x86/bin/cmake
 NINJA=$AOSP_NDK_TOP/prebuilts/build-tools/linux-x86/bin/ninja

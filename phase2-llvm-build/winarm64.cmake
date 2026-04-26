@@ -48,11 +48,14 @@ set(_lflags
     "-Wl,--dynamicbase"
     "-Wl,--nxcompat"
     "-Wl,--high-entropy-va"
-    # STATIC_UNWIND_DIR holds only libunwind.a (no .dll.a). Listed first so
-    # the linker resolves -lunwind statically, avoiding a runtime dep on
-    # libunwind.dll. Without this, lld-mingw prefers the .dll.a present in
-    # llvm-mingw's sysroot lib dir and bakes in the dynamic dep.
-    "-L$ENV{STATIC_UNWIND_DIR}"
+    # WINCXX_PREFIX/lib/aarch64-w64-mingw32 ships our own libunwind.dll.a so
+    # the linker resolves -lunwind to OUR libunwind.dll (built from the same
+    # patched LLVM-17 source as clang itself). Listed BEFORE the llvm-mingw
+    # sysroot lib dir so we win over llvm-mingw's libunwind.{a,dll.a}.
+    # Static linking llvm-mingw's libunwind.a triggers STATUS_DLL_INIT_FAILED
+    # at process load on Windows-on-ARM (its global ctors / TLS callbacks
+    # assume DLL context). Going dynamic with our matching libunwind.dll
+    # bundled next to the tools sidesteps that.
     "-L${WINCXX_PREFIX}/lib/aarch64-w64-mingw32"
     "-L${CMAKE_SYSROOT}/lib"
     "-L$ENV{CLANG17_RESOURCE_DIR}/lib/windows"

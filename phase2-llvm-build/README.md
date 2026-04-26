@@ -39,21 +39,27 @@ The build runs in four stages on a Linux x86_64 host:
    sources from `.td` files). Bootstrap compiler: AOSP linux-x86
    clang-r487747c.
 
-2. **Stage 0.5** — cross-build of `libc++` and `libc++abi` for
-   `aarch64-w64-mingw32` from the same patched LLVM-17 source. The
-   resulting static libraries become the host C++ runtime that gets
-   embedded into the cross-built `clang.exe`. We can't reuse llvm-mingw's
-   own libc++ here because its headers require clang ≥ 20, while we're
-   bootstrapping with clang-17.
+2. **Stage 0.5** — cross-build of `libc++`, `libc++abi`, and
+   `libunwind` for `aarch64-w64-mingw32` from the same patched LLVM-17
+   source. libc++/libc++abi build static and get embedded into
+   `clang.exe`. libunwind builds shared (`libunwind.dll`) and the
+   downstream binaries link against its import lib, picking up the DLL
+   at runtime. We can't reuse llvm-mingw's own libc++ here because its
+   headers require clang ≥ 20, while we're bootstrapping with clang-17.
+   We also can't statically link llvm-mingw's `libunwind.a` because its
+   global ctors / TLS callbacks fail on Windows-on-ARM with
+   `STATUS_DLL_INIT_FAILED` when invoked from an `.exe`.
 
 3. **Stage 1** — actual cross-build of `clang`, `lld`, and
    `clang-tools-extra` for `aarch64-w64-mingw32`. Statically linked
    against the stage-0.5 libc++. Produces ~115 ARM64 PE32+ executables.
 
 4. **Package** — extract the phase-1 NDK archive, delete the v1 LLVM
-   binaries and DLLs, drop in the phase-2 binaries, copy the
-   windows-aarch64 `libclang_rt.builtins-aarch64.a` into
-   `lib/clang/17/lib/windows/`, and repack as
+   binaries and DLLs, drop in the phase-2 binaries, bundle our
+   `libunwind.dll` next to `clang.exe`, copy the windows-aarch64
+   `libclang_rt.builtins-aarch64.a` into `lib/clang/17/lib/windows/`,
+   strip llvm-mingw target wrappers / mingw binutils that the NDK
+   doesn't invoke, and repack as
    `android-ndk-r26d-windows-arm64-phase2.zip`.
 
 ## Requirements
@@ -74,13 +80,6 @@ The build runs in four stages on a Linux x86_64 host:
   with `libclang_rt.builtins-aarch64.a` (from
   `<llvm-mingw>/lib/clang/<ver>/lib/windows/`) added under
   `lib/windows/`.
-* A scratch directory `STATIC_UNWIND_DIR` containing **only**
-  `libunwind.a` (copied from
-  `<llvm-mingw>/aarch64-w64-mingw32/lib/libunwind.a`). This is listed
-  first in the cross link search path so lld-mingw resolves `-lunwind`
-  to the static archive instead of preferring `libunwind.dll.a` (which
-  would force every produced binary to require a `libunwind.dll` at
-  runtime — phase-2-v0 hit exactly that defect).
 * The phase-1 NDK archive at `$V1_ZIP` (we ship one as the
   `r26d-v0.1` GitHub release).
 
@@ -130,3 +129,10 @@ to `LLVM_BUILD_LLVM_DYLIB=ON` for a much smaller archive).
 * **Larger archive** — 1.1 GB vs phase-1's 339 MB because of static
   linking. Each tool (clang, clangd, clang-tidy, …) embeds its own copy
   of the LLVM/clang code.
+* **No mingw target wrappers** — phase-2 strips
+  `aarch64-w64-mingw32-*.exe`, `clang-target-wrapper.exe`, and the
+  `gcc.exe` / `g++.exe` / `c++.exe` / `cc.exe` / `c11.exe` / `c99.exe`
+  aliases. NDK's Android-target build flow doesn't reference any of
+  them; if you were using the NDK as a general-purpose Windows-on-ARM
+  mingw cross compiler (not just for Android), keep the phase-1
+  archive on hand.

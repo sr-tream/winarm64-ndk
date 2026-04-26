@@ -2,7 +2,7 @@
 # Stage and pack a phase-2 NDK windows-arm64 archive.
 # Starts from the v1 zip (which has wrappers, runtimes, headers, sysroot
 # for Android targets — all host-agnostic) and replaces the LLVM/clang
-# binaries with our from-source builds.
+# binaries with our from-source builds plus our own libunwind.dll.
 set -euo pipefail
 
 # Required env vars:
@@ -35,14 +35,19 @@ rm -f libLLVM-17.dll libclang-cpp.dll libc++.dll libunwind.dll \
       libwinpthread-1.dll libomp.dll libffi-8.dll libpython3.11.dll \
       liblldb.dll libclang.dll
 
-# v1 ships a few llvm-mingw binutils-style tools (dlltool, windres, ld)
-# and a couple of dev tools (c-index-test, lldb-mi) that import the
-# v1 dynamic libs we just removed. None of these are used by the NDK
-# build flow on Windows-on-ARM. Leaving them in would ship broken
-# .exe files that error with STATUS_DLL_NOT_FOUND when invoked.
+# Strip llvm-mingw cruft that NDK's Android-target build flow does not
+# invoke. NDK uses per-API-level .cmd wrappers in this dir (e.g.
+# aarch64-linux-android21-clang.cmd) which call clang.exe directly with
+# --target=aarch64-linux-android<api>. The mingw-host wrappers below
+# target windows, not Android, and either ship as broken (linked vs the
+# v1 DLLs we removed) or duplicate functionality already present.
 rm -f dlltool.exe windres.exe ld.exe \
-      aarch64-w64-mingw32-dlltool.exe aarch64-w64-mingw32-windres.exe \
-      c-index-test.exe lldb-mi.exe
+      c-index-test.exe lldb-mi.exe \
+      clang-target-wrapper.exe llvm-wrapper.exe \
+      gcc.exe g++.exe c++.exe cc.exe c11.exe c99.exe
+# All aarch64-w64-mingw32-* prefixed wrappers (mingw-host binutils + clang
+# variants). NDK doesn't reference these.
+rm -f aarch64-w64-mingw32-*.exe
 
 echo "[3/6] Removing v1 LLVM/clang executables we will replace..."
 to_remove=(
@@ -114,7 +119,11 @@ fi
 # so remove them after the copy.
 rm -f c-index-test.exe
 
-echo "[5/6] Updating clang resource dir with windows-aarch64 builtins..."
+echo "[5a/6] Bundling libunwind.dll alongside the host binaries..."
+WINCXX_PREFIX="$ROOT/install/win-libcxx-aarch64"
+cp -f "$WINCXX_PREFIX/bin/libunwind.dll" .
+
+echo "[5b/6] Updating clang resource dir with windows-aarch64 builtins..."
 RES_DIR="$STAGE_DIR/$TOOLCHAIN_REL/lib/clang/17"
 mkdir -p "$RES_DIR/lib/windows"
 cp -f "$CLANG17_RESOURCE_DIR/lib/windows/libclang_rt.builtins-aarch64.a" \

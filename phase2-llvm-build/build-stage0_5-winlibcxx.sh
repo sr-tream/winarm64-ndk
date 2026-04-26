@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Stage 0.5: build libc++ + libc++abi for aarch64-w64-mingw32 from our patched
-# LLVM-17 source. The static libs land in $ROOT/install/win-libcxx-aarch64/
-# and are consumed by stage-1 as the host C++ runtime for the cross-compiled
-# clang.exe. The install dir is renamed at the end so headers/libs sit under
-# .../aarch64-w64-mingw32/ (libcxx CMake misnames it x86_64-w64-windows-gnu
-# because of how it derives the per-target directory).
+# Stage 0.5: build libc++ + libc++abi + libunwind for aarch64-w64-mingw32 from
+# our patched LLVM-17 source. The static C++ libs become the host runtime
+# embedded in clang.exe; libunwind ships as a shared library so the
+# downstream binaries link against it dynamically and pick up our matching
+# libunwind.dll at run time.
 #
 # Required env vars:
 #   ROOT                  — base dir for sources/builds/installs
@@ -47,19 +46,23 @@ LFLAGS="-fuse-ld=lld -L$LLVM_MINGW/aarch64-w64-mingw32/lib \
   -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
   -DCMAKE_C_COMPILER_WORKS=1 \
   -DCMAKE_CXX_COMPILER_WORKS=1 \
+  -DCMAKE_ASM_COMPILER_WORKS=1 \
   -DCMAKE_C_COMPILER="$BOOTSTRAP_CLANG/clang" \
   -DCMAKE_CXX_COMPILER="$BOOTSTRAP_CLANG/clang++" \
+  -DCMAKE_ASM_COMPILER="$BOOTSTRAP_CLANG/clang" \
   -DCMAKE_C_COMPILER_TARGET=aarch64-w64-mingw32 \
   -DCMAKE_CXX_COMPILER_TARGET=aarch64-w64-mingw32 \
+  -DCMAKE_ASM_COMPILER_TARGET=aarch64-w64-mingw32 \
   -DCMAKE_AR="$LLVM_MINGW/bin/llvm-ar" \
   -DCMAKE_RANLIB="$LLVM_MINGW/bin/llvm-ranlib" \
   -DCMAKE_NM="$LLVM_MINGW/bin/llvm-nm" \
   -DCMAKE_C_FLAGS="$XFLAGS" \
   -DCMAKE_CXX_FLAGS="$XFLAGS" \
+  -DCMAKE_ASM_FLAGS="$XFLAGS" \
   -DCMAKE_EXE_LINKER_FLAGS="$LFLAGS" \
   -DCMAKE_SHARED_LINKER_FLAGS="$LFLAGS" \
   -DCMAKE_MODULE_LINKER_FLAGS="$LFLAGS" \
-  -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+  -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
   -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
   -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
   -DLIBCXX_ENABLE_NEW_DELETE_DEFINITIONS=ON \
@@ -74,15 +77,21 @@ LFLAGS="-fuse-ld=lld -L$LLVM_MINGW/aarch64-w64-mingw32/lib \
   -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
   -DLIBCXX_INCLUDE_TESTS=OFF \
   -DLIBCXXABI_INCLUDE_TESTS=OFF \
+  -DLIBUNWIND_TARGET_TRIPLE=aarch64-w64-mingw32 \
+  -DLIBUNWIND_USE_COMPILER_RT=ON \
+  -DLIBUNWIND_ENABLE_SHARED=ON \
+  -DLIBUNWIND_ENABLE_STATIC=OFF \
+  -DLIBUNWIND_INCLUDE_TESTS=OFF \
+  -DLIBUNWIND_HAS_WIN32_THREADS=ON \
   -S "$SRC/runtimes"
 
 "$NINJA"
 "$NINJA" install
 
 # libcxx CMake derives the per-target install subdir from the host compiler's
-# default triple, not LIBCXX_TARGET_TRIPLE. Rename to the right name so stage-1
-# can reference it under aarch64-w64-mingw32/.
-for d in include lib; do
+# default triple, not LIBCXX_TARGET_TRIPLE. Rename to the right name so
+# stage-1 can reference it under aarch64-w64-mingw32/.
+for d in include lib bin; do
   if [ -d "$INSTALL/$d/x86_64-w64-windows-gnu" ] && [ ! -d "$INSTALL/$d/aarch64-w64-mingw32" ]; then
     mv "$INSTALL/$d/x86_64-w64-windows-gnu" "$INSTALL/$d/aarch64-w64-mingw32"
   fi
@@ -91,3 +100,4 @@ done
 echo "Stage 0.5 complete: $INSTALL"
 ls -la "$INSTALL"
 ls -la "$INSTALL/lib" 2>/dev/null || true
+ls -la "$INSTALL/bin" 2>/dev/null || true
