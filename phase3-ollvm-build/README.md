@@ -104,17 +104,35 @@ those reproducible.
 
 ## Validation
 
-Smoke tests on the Snapdragon X Elite Windows-on-ARM laptop:
+Smoke tests on the Snapdragon X Elite Windows-on-ARM laptop (Win11
+26200 ARM64, accessed over SSH):
 
-* `clang --version` reports `clang version 17.0.0` with the same
-  `Target: aarch64-w64-windows-gnu` as phase 2.
-* `opt --help-list-hidden | grep ^obf-` lists `obf-bcf`, `obf-fla`,
-  `obf-split`, `obf-str`, `obf-sub` — confirms the obfuscation passes
-  are registered.
-* End-to-end builds compare baseline vs `-mllvm -fla` / `-sub` /
-  `-bcf` / combinations: the compiler exits cleanly and the resulting
-  `.so` files differ at the assembly level (verified via `llvm-objdump
-  -d`); baseline objects compare bit-identical to phase 2.
+* `clang.exe --version` reports `clang version 17.0.0`, target
+  `aarch64-w64-windows-gnu` — same driver as phase 2, no regressions.
+* `opt.exe --print-passes | grep ^obf-` lists all five expected
+  passes: `obf-fla`, `obf-sub`, `obf-bcf`, `obf-split`, `obf-str`.
+* `aarch64-linux-android21-clang.cmd --version` runs through the per-API
+  wrapper and reports `Target: aarch64-unknown-linux-android21`.
+* End-to-end test compiles a sample `.c` with `-O2 -fPIC -shared` and
+  six flag variants. The compiler exits cleanly each time and prints
+  `Apply <pass> obfuscation for <function>` lines for the touched
+  functions. `.so` sizes:
+  | flags | size | disasm |
+  |---|---|---|
+  | baseline | 6400 B | 5965 B |
+  | `-mllvm -fla` | 7288 B | 13201 B |
+  | `-mllvm -sub` | 7024 B | 11286 B |
+  | `-mllvm -bcf` | 8288 B | 13731 B |
+  | all four global | 13936 B | 66083 B |
+  | annotations only | 6792 B | 8288 B |
+* `llvm-objdump -d` confirms code-shape change. E.g. for the
+  `plain_compute` function:
+  - baseline: `cmn w1, #0xb; eor w8, w2, w0; sub w9, w0, w1; csel ...`
+    — straight `if`/`else` codegen.
+  - `-mllvm -fla`: starts with `mov w10, #0x8f0; mov w11, #0xec17;`
+    immediate-constant moves — the dispatch state values that
+    control-flow flattening uses to drive its switch-based dispatch
+    table. Function body is ~2.2× more instructions.
 
 ## Usage
 
@@ -129,9 +147,15 @@ __attribute__((annotate("fla sub bcf"))) int sensitive_function(int x);
 # Globally via clang flags
 $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-arm64/bin/clang \
     --target=aarch64-linux-android21 \
-    -mllvm -fla -mllvm -sub -mllvm -bcf \
+    -O2 -mllvm -fla -mllvm -sub -mllvm -bcf \
     -shared -fPIC code.c -o libcode.so
 ```
+
+**Obfuscation only runs at `-O1` or higher.** The OLLVM passes are
+inserted into the new pass manager's `buildModuleOptimizationPipeline`,
+which doesn't run at `-O0`. If you build a debug target, the flags and
+annotations are silently ignored (which is also the right thing for
+debuggability).
 
 See the [upstream README](https://github.com/sr-tream/obfuscator) for
 the full option list (split_num, sub_loop, bcf_prob, etc.).
