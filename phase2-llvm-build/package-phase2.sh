@@ -33,7 +33,16 @@ cd "$STAGE_DIR/$BIN_REL"
 echo "[2/6] Removing v1 dynamic libraries (replaced by static phase-2 binaries)..."
 rm -f libLLVM-17.dll libclang-cpp.dll libc++.dll libunwind.dll \
       libwinpthread-1.dll libomp.dll libffi-8.dll libpython3.11.dll \
-      liblldb.dll
+      liblldb.dll libclang.dll
+
+# v1 ships a few llvm-mingw binutils-style tools (dlltool, windres, ld)
+# and a couple of dev tools (c-index-test, lldb-mi) that import the
+# v1 dynamic libs we just removed. None of these are used by the NDK
+# build flow on Windows-on-ARM. Leaving them in would ship broken
+# .exe files that error with STATUS_DLL_NOT_FOUND when invoked.
+rm -f dlltool.exe windres.exe ld.exe \
+      aarch64-w64-mingw32-dlltool.exe aarch64-w64-mingw32-windres.exe \
+      c-index-test.exe lldb-mi.exe
 
 echo "[3/6] Removing v1 LLVM/clang executables we will replace..."
 to_remove=(
@@ -98,6 +107,12 @@ echo "  Copied $copied .exe files."
 if [ ! -f clang-17.exe ] && [ -f clang.exe ]; then
   cp -f clang.exe clang-17.exe
 fi
+
+# Final cleanup: stage-1 ships a few binaries that link against the libclang
+# DLL by design (c-index-test) regardless of our static-link flags. We have
+# no libclang.dll to ship, and these tools aren't part of the NDK build flow,
+# so remove them after the copy.
+rm -f c-index-test.exe
 
 echo "[5/6] Updating clang resource dir with windows-aarch64 builtins..."
 RES_DIR="$STAGE_DIR/$TOOLCHAIN_REL/lib/clang/17"
