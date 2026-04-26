@@ -66,15 +66,38 @@ See [BUILD.md](BUILD.md). Short version: install build deps and an
   reference builder, the `.cmd` to run on the Win-on-ARM laptop, and a
   hash-diff harness. Used to confirm the produced NDK actually builds
   Android code.
+- `phase2-llvm-build/` — scripts that cross-compile clang/lld for
+  `aarch64-w64-mingw32` from the same LLVM 17.0.2 source AOSP uses for
+  the linux-x86 NDK clang-r487747c (with the same patch set applied).
+  Replaces the llvm-mingw drop-in with a from-source equivalent. See
+  `phase2-llvm-build/README.md` for details.
 
 ## Status
 
-**Builds and runs.** Functional cross-host equivalence verified
+**Phase 1: builds and runs.** Functional cross-host equivalence verified
 (symbols, sections, ABI, JNI behavior). Byte-identity with Linux NDK
 goldens not achieved — the divergence is purely lld merge-string
 ordering between two LLD binaries built against different host C++
 runtimes; the `.text` instruction stream is identical except for one
 string-offset immediate. Acceptable for the use case.
+
+**Phase 2: validated end-to-end.** ~128 ARM64 PE32+ binaries produced
+from `toolchain/llvm-project @ d9f89f4d` + AOSP patches at
+`toolchain/llvm_android @ 8443a75f`. Same source, same patch level,
+same LLVM version (17.0.2) as the official linux-x86 NDK
+clang-r487747c. Tested on a Snapdragon X Elite Windows-on-ARM laptop
+(via SSH) — `clang.exe`/`lld.exe` run, the per-API-level wrappers
+target Android correctly, and the three samples (`zlib`, `fmt`,
+`jni-hello`) cross-compile to identical-size, identical-ABI `.so`
+files compared to the linux-x86 goldens. The byte-level delta is one
+metadata field in `.note.android.ident` (the embedded NDK build
+number) and nothing else.
+
+**v0–v4 are wrong; only the final v5 archive ships.** The earlier
+attempts hit a sequence of distinct issues that were each hard to
+diagnose remotely; the relevant lessons live in commit messages on
+the `phase2-llvm-from-source` branch and in
+[phase2-llvm-build/README.md](phase2-llvm-build/README.md).
 
 ## License
 

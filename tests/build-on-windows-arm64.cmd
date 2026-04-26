@@ -21,7 +21,7 @@ set "API=21"
 :: Determinism (must match build-reference.sh exactly).
 set "SOURCE_DATE_EPOCH=0"
 set "ZERO_AR_DATE=1"
-set "DET_C_FLAGS=-g0 -fno-ident -no-canonical-prefixes -ffile-prefix-map=%~dp0=. -fdebug-compilation-dir=."
+set "DET_C_FLAGS=-g0 -fno-ident -fno-merge-constants -no-canonical-prefixes -ffile-prefix-map=%~dp0=. -fdebug-compilation-dir=."
 set "DET_LD_FLAGS=-Wl,--build-id=none -Wl,--no-rosegment"
 
 echo === Sanity ===
