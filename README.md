@@ -71,6 +71,11 @@ See [BUILD.md](BUILD.md). Short version: install build deps and an
   the linux-x86 NDK clang-r487747c (with the same patch set applied).
   Replaces the llvm-mingw drop-in with a from-source equivalent. See
   `phase2-llvm-build/README.md` for details.
+- `phase3-ollvm-build/` — same as phase 2 plus the `sr-tream/obfuscator`
+  release/17.x patch (re-anchored to AOSP's r487747-patched LLVM-17
+  tree). Produces an OLLVM-enabled NDK
+  (`android-ndk-r26d-windows-arm64-ollvm.zip`); reuses phase-2 stage 0
+  and 0.5 unchanged. See `phase3-ollvm-build/README.md`.
 
 ## Status
 
