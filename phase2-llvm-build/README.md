@@ -46,13 +46,28 @@ The build runs in four stages on a Linux x86_64 host:
    downstream binaries link against its import lib, picking up the DLL
    at runtime. We can't reuse llvm-mingw's own libc++ here because its
    headers require clang ≥ 20, while we're bootstrapping with clang-17.
-   We also can't statically link llvm-mingw's `libunwind.a` because its
-   global ctors / TLS callbacks fail on Windows-on-ARM with
-   `STATUS_DLL_INIT_FAILED` when invoked from an `.exe`.
+   Static-linking llvm-mingw's `libunwind.a` works at link time but is
+   inadvisable in practice — testing showed an unrelated v2-era
+   regression that prompted this rebuild, and shipping a libunwind
+   that exactly matches our clang's expectations is just safer.
 
 3. **Stage 1** — actual cross-build of `clang`, `lld`, and
    `clang-tools-extra` for `aarch64-w64-mingw32`. Statically linked
-   against the stage-0.5 libc++. Produces ~115 ARM64 PE32+ executables.
+   against the stage-0.5 libc++. Produces ~128 ARM64 PE32+ executables
+   after the package step strips orphaned wrappers.
+
+   **Important: the link is driven by llvm-mingw's `ld.lld` (LLVM 22+),
+   not the lld bundled with the AOSP linux-x86 clang-r487747c (lld
+   17.0.2).** The 17.0.2 lld has a bug where, when resolving `_assert`
+   against llvm-mingw's `libucrt.a`, it emits an
+   import-by-ordinal-0 entry for `api-ms-win-crt-runtime-l1-1-0.dll`
+   in the produced binary. The Windows-on-ARM loader rejects that with
+   `STATUS_ORDINAL_NOT_FOUND` (`0xC0000138`). Fixed in lld 22; we pin
+   the path explicitly via `-fuse-ld=$LLVM_MINGW/bin/ld.lld` in the
+   toolchain flags, and we deliberately do **not** pass
+   `-DLLVM_USE_LINKER=lld` to CMake (LLVM appends an unqualified
+   `-fuse-ld=lld` when that's set, which would override our pinned
+   path back to AOSP's lld 17).
 
 4. **Package** — extract the phase-1 NDK archive, delete the v1 LLVM
    binaries and DLLs, drop in the phase-2 binaries, bundle our
@@ -121,6 +136,27 @@ export V1_ZIP=/path/to/android-ndk-r26d-windows-arm64.zip   # phase-1 archive
 Output: `$ROOT/dist/android-ndk-r26d-windows-arm64-phase2.zip` (~1.1 GB
 because everything is statically linked — a future iteration can switch
 to `LLVM_BUILD_LLVM_DYLIB=ON` for a much smaller archive).
+
+## Validation
+
+Verified on a Snapdragon X Elite Windows-on-ARM laptop (Win11 build
+26200, native ARM64, accessed over SSH):
+
+* `clang.exe --version` runs and reports
+  `clang version 17.0.0, Target: aarch64-w64-windows-gnu`.
+* `aarch64-linux-android21-clang.cmd --version` runs through the per-API
+  wrapper and reports `Target: aarch64-unknown-linux-android21`.
+* `llvm-strip.exe --version`, `llvm-objdump.exe`, `llvm-readelf.exe`
+  etc. all run.
+* End-to-end cross compile: `clang --target=aarch64-linux-android21
+  -shared -fPIC tiny.c -o tiny-a.so` produces a valid
+  `EM_AARCH64 SharedObject` linking against `libdl.so` / `libc.so`.
+* Sample build (`zlib`, `fmt`, `jni-hello` via the existing
+  `tests/build-on-windows-arm64.cmd`): all three produce identical-size
+  `.so` files compared to the linux-x86 NDK goldens. Same exported
+  function set, same `NEEDED` libs. The byte-level diff is exactly one
+  16-byte row inside `.note.android.ident` — the embedded NDK build
+  number metadata, which neither affects code nor ABI. Acceptable.
 
 ## Known regressions vs phase 1
 
