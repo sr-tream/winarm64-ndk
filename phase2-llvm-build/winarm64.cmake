@@ -53,6 +53,11 @@ set(_lflags
     "-Wl,--dynamicbase"
     "-Wl,--nxcompat"
     "-Wl,--high-entropy-va"
+    # Reproducibility: zero out the COFF TimeDateStamp so two builds of
+    # the same source produce byte-identical .exe / .dll. Without this,
+    # consecutive links differ at one 16-byte row (the timestamp) in
+    # the PE header.
+    "-Wl,--no-insert-timestamp"
     # WINCXX_PREFIX/lib/aarch64-w64-mingw32 ships our own libunwind.dll.a so
     # the linker resolves -lunwind to OUR libunwind.dll (built from the same
     # patched LLVM-17 source as clang itself). Listed BEFORE the llvm-mingw

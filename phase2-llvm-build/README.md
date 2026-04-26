@@ -137,6 +137,17 @@ Output: `$ROOT/dist/android-ndk-r26d-windows-arm64-phase2.zip` (~1.1 GB
 because everything is statically linked — a future iteration can switch
 to `LLVM_BUILD_LLVM_DYLIB=ON` for a much smaller archive).
 
+## Reproducibility
+
+The build is deterministic: two consecutive runs of the full pipeline
+on the same source produce byte-identical `.exe` and `.dll` outputs
+(verified by sha256). The key flag is
+`-Wl,--no-insert-timestamp` in the cross link flags — without it, the
+COFF `TimeDateStamp` field varies per link and every binary differs
+in one 16-byte row of its PE header. The `.zip` archive itself has
+zip-internal timestamps, so its sha256 will vary across packagings,
+but the contents inside are reproducible.
+
 ## Validation
 
 Verified on a Snapdragon X Elite Windows-on-ARM laptop (Win11 build

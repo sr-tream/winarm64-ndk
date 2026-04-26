@@ -38,7 +38,8 @@ XFLAGS="--target=aarch64-w64-mingw32 --sysroot=$LLVM_MINGW/aarch64-w64-mingw32 \
 -resource-dir=$CLANG17_RESOURCE_DIR -fuse-ld=$LLVM_MINGW/bin/ld.lld \
 -isystem $LLVM_MINGW/aarch64-w64-mingw32/include"
 
-LFLAGS="-fuse-ld=$LLVM_MINGW/bin/ld.lld -L$LLVM_MINGW/aarch64-w64-mingw32/lib \
+LFLAGS="-fuse-ld=$LLVM_MINGW/bin/ld.lld -Wl,--no-insert-timestamp \
+-L$LLVM_MINGW/aarch64-w64-mingw32/lib \
 -L$CLANG17_RESOURCE_DIR/lib/windows"
 
 "$CMAKE" -GNinja \
