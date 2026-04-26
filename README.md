@@ -66,15 +66,27 @@ See [BUILD.md](BUILD.md). Short version: install build deps and an
   reference builder, the `.cmd` to run on the Win-on-ARM laptop, and a
   hash-diff harness. Used to confirm the produced NDK actually builds
   Android code.
+- `phase2-llvm-build/` — scripts that cross-compile clang/lld for
+  `aarch64-w64-mingw32` from the same LLVM 17.0.2 source AOSP uses for
+  the linux-x86 NDK clang-r487747c (with the same patch set applied).
+  Replaces the llvm-mingw drop-in with a from-source equivalent. See
+  `phase2-llvm-build/README.md` for details.
 
 ## Status
 
-**Builds and runs.** Functional cross-host equivalence verified
+**Phase 1: builds and runs.** Functional cross-host equivalence verified
 (symbols, sections, ABI, JNI behavior). Byte-identity with Linux NDK
 goldens not achieved — the divergence is purely lld merge-string
 ordering between two LLD binaries built against different host C++
 runtimes; the `.text` instruction stream is identical except for one
 string-offset immediate. Acceptable for the use case.
+
+**Phase 2: cross-build complete, validation pending.** ~115 ARM64 PE32+
+binaries produced from `toolchain/llvm-project @ d9f89f4d` + AOSP
+patches at `toolchain/llvm_android @ 8443a75f`. Same source, same patch
+level, same LLVM version (17.0.2) as the official linux-x86 NDK
+clang-r487747c. Awaiting end-to-end validation on Snapdragon X Elite
+hardware before promoting to a public release.
 
 ## License
 
