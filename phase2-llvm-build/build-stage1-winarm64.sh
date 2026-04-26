@@ -4,6 +4,16 @@
 # stage-0.5 win-libcxx as the host C++ runtime, and llvm-mingw aarch64 for
 # headers / Windows import libs.
 #
+# Important: the actual linker invocation goes through llvm-mingw's ld.lld
+# (LLVM 22+) rather than AOSP's clang-r487747c-bundled lld 17.0.2. The latter
+# has a bug where, when resolving `_assert` against llvm-mingw's libucrt.a,
+# it emits an import-by-ordinal-0 entry for api-ms-win-crt-runtime-l1-1-0.dll
+# in the produced binary. The Windows-on-ARM loader then fails the .exe at
+# load time with STATUS_ORDINAL_NOT_FOUND (0xC0000138). Fixed in lld 22.
+# We must NOT pass -DLLVM_USE_LINKER=lld because LLVM's CMake then appends
+# an unqualified -fuse-ld=lld to the link line that overrides our explicit
+# -fuse-ld=$LLVM_MINGW/bin/ld.lld.
+#
 # Required env vars:
 #   ROOT                  — base dir for sources/builds/installs
 #   SRC                   — patched llvm-project source tree
@@ -59,7 +69,6 @@ cd "$STAGE1_BUILD"
   -DLLVM_INCLUDE_DOCS=OFF \
   -DLLVM_TOOL_OPENMP_BUILD=OFF \
   -DLLVM_TOOL_CLANG_TOOLS_EXTRA_BUILD=ON \
-  -DLLVM_USE_LINKER=lld \
   -DCLANG_ENABLE_ARCMT=OFF \
   -DCLANG_ENABLE_STATIC_ANALYZER=ON \
   -DCMAKE_CXX_STANDARD=17 \

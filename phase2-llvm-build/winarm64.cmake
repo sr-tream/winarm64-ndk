@@ -27,7 +27,12 @@ set(_xflags
     "--unwindlib=libunwind"
     "-stdlib=libc++"
     "-resource-dir=$ENV{CLANG17_RESOURCE_DIR}"
-    "-fuse-ld=lld"
+    # Use llvm-mingw's ld.lld (LLVM 22) instead of AOSP's clang-r487747c-
+    # bundled lld (LLVM 17). The 17.0.2 lld emits a malformed
+    # import-by-ordinal-0 entry when resolving _assert against llvm-mingw's
+    # libucrt.a; the host loader then fails the .exe with
+    # STATUS_ORDINAL_NOT_FOUND (0xC0000138). Fixed in lld 22.
+    "-fuse-ld=$ENV{LLVM_MINGW}/bin/ld.lld"
     "-Wno-unused-command-line-argument"
     "-nostdinc++"
     "-cxx-isystem ${WINCXX_PREFIX}/include/aarch64-w64-mingw32/c++/v1"
@@ -40,7 +45,7 @@ set(CMAKE_CXX_FLAGS_INIT "${_xflags_str}")
 set(CMAKE_ASM_FLAGS_INIT "${_xflags_str}")
 
 set(_lflags
-    "-fuse-ld=lld"
+    "-fuse-ld=$ENV{LLVM_MINGW}/bin/ld.lld"
     "-rtlib=compiler-rt"
     "--unwindlib=libunwind"
     "-stdlib=libc++"

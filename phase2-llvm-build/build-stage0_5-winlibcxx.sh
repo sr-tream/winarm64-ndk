@@ -9,7 +9,8 @@
 #   ROOT                  — base dir for sources/builds/installs
 #   SRC                   — patched llvm-project source tree
 #   AOSP_NDK_TOP          — AOSP NDK repo workspace (provides bootstrap clang/cmake/ninja prebuilts)
-#   LLVM_MINGW            — path to llvm-mingw install (for aarch64-w64-mingw32 sysroot/headers/import libs)
+#   LLVM_MINGW            — path to llvm-mingw install (for aarch64-w64-mingw32 sysroot/headers/import libs;
+#                           also provides ld.lld 22+ — see note in build-stage1-winarm64.sh)
 #   CLANG17_RESOURCE_DIR  — scratch resource-dir built from clang-r487747c with windows-aarch64 builtins added
 set -euo pipefail
 
@@ -30,12 +31,14 @@ rm -rf "$BUILD" "$INSTALL"
 mkdir -p "$BUILD"
 cd "$BUILD"
 
+# -fuse-ld=$LLVM_MINGW/bin/ld.lld: see note in build-stage1-winarm64.sh; AOSP's
+# bundled lld 17.0.2 has a bug that emits import-by-ordinal-0 for _assert.
 XFLAGS="--target=aarch64-w64-mingw32 --sysroot=$LLVM_MINGW/aarch64-w64-mingw32 \
 -rtlib=compiler-rt --unwindlib=libunwind \
--resource-dir=$CLANG17_RESOURCE_DIR -fuse-ld=lld \
+-resource-dir=$CLANG17_RESOURCE_DIR -fuse-ld=$LLVM_MINGW/bin/ld.lld \
 -isystem $LLVM_MINGW/aarch64-w64-mingw32/include"
 
-LFLAGS="-fuse-ld=lld -L$LLVM_MINGW/aarch64-w64-mingw32/lib \
+LFLAGS="-fuse-ld=$LLVM_MINGW/bin/ld.lld -L$LLVM_MINGW/aarch64-w64-mingw32/lib \
 -L$CLANG17_RESOURCE_DIR/lib/windows"
 
 "$CMAKE" -GNinja \
