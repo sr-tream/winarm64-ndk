@@ -48,6 +48,11 @@ set(_lflags
     "-Wl,--dynamicbase"
     "-Wl,--nxcompat"
     "-Wl,--high-entropy-va"
+    # STATIC_UNWIND_DIR holds only libunwind.a (no .dll.a). Listed first so
+    # the linker resolves -lunwind statically, avoiding a runtime dep on
+    # libunwind.dll. Without this, lld-mingw prefers the .dll.a present in
+    # llvm-mingw's sysroot lib dir and bakes in the dynamic dep.
+    "-L$ENV{STATIC_UNWIND_DIR}"
     "-L${WINCXX_PREFIX}/lib/aarch64-w64-mingw32"
     "-L${CMAKE_SYSROOT}/lib"
     "-L$ENV{CLANG17_RESOURCE_DIR}/lib/windows"

@@ -74,6 +74,13 @@ The build runs in four stages on a Linux x86_64 host:
   with `libclang_rt.builtins-aarch64.a` (from
   `<llvm-mingw>/lib/clang/<ver>/lib/windows/`) added under
   `lib/windows/`.
+* A scratch directory `STATIC_UNWIND_DIR` containing **only**
+  `libunwind.a` (copied from
+  `<llvm-mingw>/aarch64-w64-mingw32/lib/libunwind.a`). This is listed
+  first in the cross link search path so lld-mingw resolves `-lunwind`
+  to the static archive instead of preferring `libunwind.dll.a` (which
+  would force every produced binary to require a `libunwind.dll` at
+  runtime — phase-2-v0 hit exactly that defect).
 * The phase-1 NDK archive at `$V1_ZIP` (we ship one as the
   `r26d-v0.1` GitHub release).
 
